@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cartouche, la borne de révision</title>
+  <meta name="description" content="Insère tes cours PDF : résumés, cartes, quiz et codes à compléter.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><path fill='%23ff8060' d='M2 1h12v14h-2v-2h-8v2h-2z'/><path fill='%23fff3dc' d='M4 3h8v6h-8z'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Jersey+15&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="entete">
+    <button class="logo" id="logo" type="button" aria-label="Cartouche, retour à l'accueil">
+      <svg viewBox="0 0 16 16" width="32" height="32" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="var(--corail)" d="M2 1h12v14h-2v-2H4v2H2z"/><path fill="var(--creme)" d="M4 3h8v6H4z"/>
+        <path fill="var(--fond)" d="M6 5h1v2H6zM9 5h1v2H9z"/>
+      </svg>
+      <span>Cartouche</span>
+    </button>
+  </header>
+
+  <main>
+    <!-- ACCUEIL : la console -->
+    <section id="vue-accueil">
+      <h1>Insère ton cours, joue ta révision</h1>
+
+      <div class="console">
+        <div class="ecran" id="ecran" role="log" aria-live="polite" aria-label="Messages de la console"></div>
+
+        <button type="button" class="fente" id="fente">
+          <span class="fente-trou" aria-hidden="true"></span>
+          <span class="fente-texte">Dépose tes PDF ici, ou clique pour les choisir</span>
+        </button>
+        <input type="file" id="fichier-pdf" accept="application/pdf,.pdf" multiple hidden>
+
+        <ul class="etagere" id="etagere" aria-label="Cartouches insérées"></ul>
+        <div class="depart">
+          <p class="limites" id="limites"></p>
+          <button type="button" class="start" id="btn-start">Start</button>
+        </div>
+      </div>
+
+      <div class="bas">
+        <section id="reprendre">
+          <h2>À reprendre</h2>
+          <div id="reprises"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- PARTIE : résumé, cartes, quiz, code -->
+    <section id="vue-partie" hidden>
+      <h1 id="titre-partie" tabindex="-1"></h1>
+      <div class="onglets" id="onglets" role="tablist" aria-label="Activités">
+        <button role="tab" id="onglet-resume" aria-controls="panneau" type="button">Résumé</button>
+        <button role="tab" id="onglet-cartes" aria-controls="panneau" type="button">Cartes</button>
+        <button role="tab" id="onglet-quiz" aria-controls="panneau" type="button">Quiz</button>
+        <button role="tab" id="onglet-code" aria-controls="panneau" type="button">Code à compléter</button>
+      </div>
+      <div id="panneau" role="tabpanel" tabindex="-1"></div>
+    </section>
+  </main>
+
+  <!-- Scripts classiques : l'app marche aussi en ouvrant index.html par double-clic -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"
+          integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
+  <script src="js/pdf.js"></script>
+  <script src="js/glossaire.js"></script>
+  <script src="js/moteur-local.js"></script>
+  <script src="js/partie.js"></script>
+  <script src="js/agent.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
