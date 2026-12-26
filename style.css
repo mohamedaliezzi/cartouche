@@ -158,7 +158,7 @@ pre { margin: 18px 0 0; padding: 16px; background: var(--ecran); overflow-x: aut
 .resultat { font: 400 clamp(4rem, 14vw, 7rem)/1 var(--pixel); color: var(--jaune); margin-bottom: 12px; }
 .rangee { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 20px; }
 
-.modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
 .modes button { padding: 20px; text-align: left; background: var(--panneau); border: 3px solid transparent; }
 .modes button:hover { border-color: var(--jaune); }
 .modes b { display: block; font: 400 2rem/1.1 var(--pixel); margin-bottom: 8px; }
@@ -167,6 +167,32 @@ pre { margin: 18px 0 0; padding: 16px; background: var(--ecran); overflow-x: aut
 .correction li { border-left: 8px solid var(--corail); padding-left: 16px; overflow-wrap: anywhere; }
 .correction li.bon { border-color: var(--menthe); }
 .correction b { white-space: pre-wrap; }
+
+/* Niveau de difficulté */
+.niveaux { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 28px; }
+.niveaux button { padding: 8px 18px; background: var(--panneau); border: 3px solid transparent; font: 400 1.5rem/1.2 var(--pixel); }
+.niveaux button:hover { border-color: var(--jaune); }
+.niveaux [aria-pressed="true"] { background: var(--jaune); color: var(--ecran); }
+.niveaux p { flex: 1 1 260px; }
+.console .niveaux { margin: 20px 0 12px; }
+.console .niveaux button:not([aria-pressed="true"]) { background: var(--ecran); color: var(--creme); }
+.console .niveaux button:focus-visible, .option input:focus-visible { outline-color: var(--ecran); }
+.option { display: flex; gap: 12px; align-items: center; padding: 8px 0; cursor: pointer; }
+.option input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--ecran); }
+.note-agent { margin-top: 20px; max-width: 65ch; color: var(--doux); }
+
+/* Réponse rédigée */
+textarea { display: block; width: 100%; margin: 16px 0; padding: 14px 16px; background: var(--panneau); border: 3px solid var(--bord); resize: vertical; }
+.quiz [role="status"]:not(:empty) { margin-bottom: 16px; }
+.aide { margin-top: 12px; color: var(--menthe); overflow-wrap: anywhere; }
+.explication { border-left: 8px solid var(--bord); }
+.explication.juste { border-color: var(--menthe); }
+.explication.incomplet, .explication.doute { border-color: var(--jaune); }
+.explication.faux { border-color: var(--corail); }
+.explication p { margin-top: 8px; overflow-wrap: anywhere; }
+.explication .source { font-size: .8125rem; color: var(--doux); }
+.erreurs { margin: 12px 0 0; padding-left: 20px; max-width: 75ch; }
+.erreurs:empty { display: none; }
 
 /* Agent IA */
 .agent { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 24px; align-items: center; margin-bottom: 28px; padding: 24px; background: var(--ecran); }
@@ -181,6 +207,9 @@ progress::-webkit-progress-value { background: var(--menthe); }
 progress::-moz-progress-bar { background: var(--menthe); }
 .redige { margin-top: 20px; padding-left: 20px; border-left: 6px solid var(--menthe); }
 .redige h3 { margin: 0 0 8px; }
+.redige details { color: var(--doux); font-size: .875rem; }
+.redige summary { width: fit-content; padding: 4px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
+.redige summary:hover { color: var(--jaune); }
 
 /* Cartes mémoire */
 .paquet { max-width: 620px; }
@@ -210,7 +239,6 @@ progress::-moz-progress-bar { background: var(--menthe); }
   .agent { grid-template-columns: auto minmax(0, 1fr); gap: 16px; padding: 16px; }
   .agent .bouton { grid-column: 1 / -1; }
   .robot { width: 48px; height: 48px; align-self: start; }
-  .modes { grid-template-columns: minmax(0, 1fr); }
   .resume { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .sommaire { position: static; max-height: 190px; border: 2px solid var(--bord); }
   .onglets button { flex: 1 1 auto; padding: 12px 10px; font-size: 1.375rem; }

@@ -26,6 +26,23 @@ const memoire = {
 let cours = [];      // PDF lus
 let partie = null;   // révision affichée
 let occupe = false;
+let niveau = Number(memoire.lire("niveau")) in NIVEAUX ? Number(memoire.lire("niveau")) : 2;
+
+// Choix de la difficulté, gardé d'une fois à l'autre
+function choixNiveau(changer) {
+  const choisir = (n) => {
+    niveau = n;
+    memoire.ecrire("niveau", n);
+    changer();
+    // Le sélecteur vient d'être redessiné : on garde le focus au clavier
+    $($("vue-accueil").hidden ? "panneau" : "niveau-accueil").querySelector(".niveaux [aria-pressed=true]")?.focus();
+  };
+  return h("div", { class: "niveaux", role: "group", "aria-label": "Niveau de difficulté" },
+    ...Object.entries(NIVEAUX).map(([n, { nom }]) =>
+      h("button", { type: "button", "aria-pressed": Number(n) === niveau, onclick: () => choisir(Number(n)) }, nom)),
+    h("p", {}, NIVEAUX[niveau].texte));
+}
+const afficherNiveau = () => $("niveau-accueil").replaceChildren(choixNiveau(afficherNiveau));
 
 /* ---------- Écran de la console ---------- */
 
@@ -109,6 +126,7 @@ function demarrer() {
     const p = genererRevision(cours);
     dire("Révision prête", "ok");
     ouvrirPartie(p);
+    if ($("avec-agent").checked) demarrerAgent();
   } catch (e) {
     dire(e.message, "erreur");
   }
@@ -144,6 +162,7 @@ function retourAccueil() {
   document.title = "Cartouche, la borne de révision";
   $("vue-accueil").hidden = false;
   $("vue-partie").hidden = true;
+  afficherNiveau();
   afficherReprises();
 }
 
@@ -203,11 +222,9 @@ function vueResume() {
     h("div", { class: "outils" },
       bouton("Imprimer la fiche", () => print())),
     h("div", { class: "resume" }, sommaire, h("div", {},
-      h("div", { id: "synthese" }),
       apercu.length ? h("section", { class: "apercu" }, h("h2", {}, "Les mots à connaître"), listeDefinitions(apercu)) : null,
       ...articles)));
   chapitres.forEach((_, i) => afficherRedige(i));
-  afficherSynthese();
   afficherAgent();
 }
 
@@ -215,20 +232,16 @@ function vueResume() {
 
 let mission = null;       // travail en cours : { partie, message, avance, stop }
 let erreurAgent = "";
+const CONSEIL = " Ton navigateur utilise la puce Intel, donc c'est lent. Si ton PC a aussi une carte NVIDIA ou AMD, regarde « Aller plus vite » dans le README.";
 
 function afficherRedige(i) {
   const a = partie.chapitres[i].agent;
   if (!a) return;
   $("redige" + i).replaceChildren(h("div", { class: "redige" },
     h("h3", {}, "Résumé de l'agent"),
-    a.intro ? h("p", {}, a.intro) : null,
-    a.points.length ? h("ul", {}, ...a.points.map((x) => h("li", {}, x))) : null,
-    a.intro || a.points.length ? null : h("p", {}, "Rien d'assez fiable pour ce chapitre. Appuie-toi sur les points du cours ci-dessous.")));
-}
-
-function afficherSynthese() {
-  $("synthese").replaceChildren(...(partie.synthese
-    ? [h("section", { class: "apercu" }, h("h2", {}, "Vue d'ensemble"), h("p", {}, partie.synthese))] : []));
+    a.points.length ? h("ul", {}, ...a.points.map((x) => h("li", {}, x.texte,
+      x.preuve ? h("details", {}, h("summary", {}, "Dans le cours"), h("q", {}, x.preuve)) : null))) : null,
+    a.points.length ? null : h("p", {}, "Rien d'assez fiable pour ce chapitre. Appuie-toi sur les points du cours ci-dessous.")));
 }
 
 function afficherAgent() {
@@ -254,16 +267,18 @@ function afficherAgent() {
   } else if (mission) {
     texte = `Je travaille encore sur « ${mission.partie.titre} ». Reviens quand j'ai fini.`;
   } else {
-    texte = erreurAgent || (faits === total ? "J'ai résumé tout le cours. Compare avec ton PDF : je peux me tromper."
-      : faits ? `J'ai résumé ${faits} chapitre${faits > 1 ? "s" : ""} sur ${total}.`
-      : "Je lis ton cours chapitre par chapitre et je le résume avec mes mots, sur ton ordinateur. La première fois, je télécharge environ 1 Go.");
-    action = bouton(faits === total ? "Refaire le résumé" : faits ? "Continuer" : "Résumer avec l'agent IA", demarrerAgent);
+    texte = erreurAgent || (faits === total ? `J'ai résumé le cours et préparé ${questionsIa().length} questions par niveau dans l'onglet Quiz. Ouvre « Dans le cours » pour voir la phrase qui prouve chaque point.`
+      : faits ? `J'ai préparé ${faits} chapitre${faits > 1 ? "s" : ""} sur ${total}.`
+      : "Je résume ton cours, j'écris des questions et je vérifie tout avec ton PDF, sur ton ordinateur. La première fois, je télécharge environ 1 Go.");
+    action = bouton(faits === total ? "Tout refaire" : faits ? "Continuer" : "Préparer avec l'agent IA", demarrerAgent);
   }
   $("agent").dataset.actif = ici ? "oui" : "";
-  $("agent").replaceChildren(robot(), h("div", {}, h("h2", {}, "Agent de résumé"),
+  $("agent").replaceChildren(robot(), h("div", {}, h("h2", {}, "Agent de révision"),
     h("p", { id: "agent-texte", role: "status" }, texte),
     ici ? h("progress", { id: "agent-barre", max: 1, value: mission.avance, "aria-label": "Avancement" }) : null), ...(action ? [action] : []));
 }
+
+const questionsIa = () => partie.quiz.filter((q) => q.ia && q.niveau === niveau);
 
 function robot() {
   const svg = document.querySelector("#logo svg").cloneNode(true);
@@ -280,18 +295,20 @@ async function demarrerAgent() {
   try {
     await lancerAgent(p, {
       arrete: () => m.stop,
-      suivi: (message, avance) => { if (!m.stop) { m.message = message; m.avance = avance; afficherAgent(); } },
-      surChapitre: (i) => { sauver(); if (partie === p && $("redige" + i)) afficherRedige(i); },
+      suivi: (message, avance) => { if (!m.stop) { m.message = message + (puceLente ? CONSEIL : ""); m.avance = avance; afficherAgent(); } },
+      surChapitre: (i) => {
+        sauver();
+        if (partie === p && $("redige" + i)) afficherRedige(i);
+      },
     });
   } catch (e) {
     console.error(e);
     // Erreur de la carte graphique : on repartira d'un modèle neuf
-    if (ia) { ia = null; erreurAgent = "Le modèle s'est arrêté, sans doute par manque de mémoire. Ferme d'autres onglets puis relance."; }
+    if (ia) { ia = null; erreurAgent = "Le modèle s'est arrêté : la carte graphique manque de mémoire ou de puissance. Ferme d'autres onglets puis relance, je reprendrai où j'en étais."; }
     else erreurAgent = e.message;
   }
   mission = null;
   sauver();
-  if (partie === p && $("synthese")) afficherSynthese();
   afficherAgent();
 }
 
@@ -370,13 +387,25 @@ const PAR_PARTIE = 20, SECONDES = 45;
 
 function vueQuiz() {
   if (!partie.quiz.length) return vide("Le cours ne contient pas assez de définitions ou de code pour créer un quiz.");
-  const nb = Math.min(PAR_PARTIE, partie.quiz.length);
-  const tirer = () => melanger(partie.quiz).slice(0, nb);
+  const nb = tirerQuestions().length;
+  const redaction = questionsRedigees();
   const mode = (titre, texte, action) =>
     h("button", { type: "button", onclick: action }, h("b", {}, titre), texte);
-  $("panneau").append(h("div", { class: "quiz modes" },
-    mode("Entraînement", `${nb} questions, avec la correction après chaque réponse.`, () => jouer(tirer())),
-    mode("Examen", `${nb} questions en ${formaterTemps(nb * SECONDES)}, note sur 20 et correction à la fin.`, () => examen(tirer()))));
+  const prets = questionsIa().length;
+  $("panneau").append(choixNiveau(() => afficherOnglet("quiz")), h("div", { class: "modes" },
+    mode("Entraînement", `${nb} questions, avec la correction après chaque réponse.`, () => jouer(tirerQuestions())),
+    mode("Examen", `${nb} questions en ${formaterTemps(nb * SECONDES)}, note sur 20 et correction à la fin.`, () => examen(tirerQuestions())),
+    redaction.length ? mode("Réponse rédigée", `${redaction.length} questions ouvertes, corrigées par l'agent IA. Environ 1 Go à télécharger la première fois.`, () => rediger(redaction)) : ""),
+  h("p", { class: "note-agent" }, prets ? `L'agent a préparé et vérifié ${prets} questions de ce niveau.`
+    : "Ces questions viennent directement du cours. L'agent IA peut en écrire d'autres, depuis l'onglet Résumé."));
+}
+
+// Les questions de l'agent d'abord, complétées par celles tirées directement du cours
+function tirerQuestions() {
+  const possibles = partie.quiz.filter((q) => q.niveau === niveau);
+  if (!possibles.length) return melanger(partie.quiz).slice(0, PAR_PARTIE);
+  const ia = melanger(possibles.filter((q) => q.ia)).slice(0, 12);
+  return melanger([...ia, ...melanger(possibles.filter((q) => !q.ia))].slice(0, PAR_PARTIE));
 }
 
 const formaterTemps = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -428,7 +457,7 @@ function jouer(questions, enRevision = false) {
     toucheQuiz = null;
     const justes = etats.filter((e) => e === "bon").length;
     const rates = questions.filter((_, i) => etats[i] === "faux");
-    const cle = "record:" + partie?.titre;
+    const cle = `record:${niveau}:${partie?.titre}`;
     const ancien = Number(memoire.lire(cle)) || 0;
     if (!enRevision && score > ancien) memoire.ecrire(cle, score);
     const bilan = enRevision ? "Les questions réussies reviendront plus tard, les autres demain."
@@ -439,6 +468,90 @@ function jouer(questions, enRevision = false) {
       h("div", { class: "rangee" }, ...(enRevision ? [bouton("Retour à l'accueil", retourAccueil)] : [
         rates.length ? bouton(`Rejouer mes erreurs (${rates.length})`, () => jouer(rates)) : null,
         bouton("Nouveau quiz", () => afficherOnglet("quiz"), rates.length ? "bouton discret" : "bouton")]))));
+    $("panneau").querySelector("button").focus();
+  };
+  poser(0);
+}
+
+/* ---------- Réponses rédigées, corrigées par l'agent ---------- */
+
+// La réponse attendue est toujours une phrase du cours, jamais une invention de l'agent
+function questionsRedigees() {
+  return melanger(partie.chapitres.flatMap((c) => c.definitions.map((d) => ({
+    question: `Explique avec tes mots : ${d.titre}`, attendu: d.texte, definition: d, source: c.source })))).slice(0, 5);
+}
+
+// Mots importants de la référence, sauf ceux déjà écrits par l'étudiant
+function motsAttendus(attendu, reponse = "") {
+  const dits = racines(reponse);
+  const mots = attendu.match(/[\p{L}\d_]{5,}/gu) || [];
+  return uniques(mots, (m) => [...racines(m)][0] || m).filter((m) => racines(m).size && !dits.has([...racines(m)][0])).slice(0, 5);
+}
+
+const VERDICTS = {
+  juste: ["Bonne réponse", 1], incomplet: ["Réponse incomplète", 0.5], faux: ["Réponse fausse", 0],
+  doute: ["Je ne peux pas confirmer ta réponse. Compare avec le cours", 0],
+};
+
+function rediger(questions) {
+  let points = 0;
+  const poser = (i) => {
+    const q = questions[i];
+    const texte = h("textarea", { id: "redaction", rows: 5, spellcheck: "true" });
+    const etat = h("p", { role: "status" });
+    const suite = h("div", { "aria-live": "polite" });
+    const corriger = bouton("Corriger", async () => {
+      const reponse = texte.value.trim();
+      if (!reponse) { etat.textContent = "Écris d'abord ta réponse."; texte.focus(); return; }
+      corriger.disabled = texte.readOnly = true;
+      let verdict = "doute", souci = "";
+      try {
+        await chargerIa((message) => { etat.textContent = message; });
+        etat.textContent = "L'agent compare ta réponse au cours… La première fois, c'est plus long.";
+        verdict = await corrigerReponse(q.definition, reponse, partie.chapitres.flatMap((c) => c.definitions));
+      } catch (e) {
+        console.error(e);
+        souci = ia ? "L'agent s'est arrêté pendant la correction." : e.message;
+        ia = null;
+      }
+      if (!texte.isConnected) return; // l'étudiant a changé d'onglet
+      etat.textContent = souci;
+      montrer(verdict, reponse);
+    });
+
+    const montrer = (verdict, reponse) => {
+      const [titre] = VERDICTS[verdict];
+      const gain = verdict === "incomplet" && niveau === 3 ? 0 : VERDICTS[verdict][1];
+      points += gain;
+      const absents = verdict === "juste" ? [] : motsAttendus(q.attendu, reponse);
+      const avancer = () => (i + 1 < questions.length ? poser(i + 1) : finir());
+      const suivant = i + 1 < questions.length ? "Question suivante" : "Voir le score";
+      corriger.remove();
+      suite.replaceChildren(
+        h("div", { class: `explication ${verdict}` }, h("b", {}, titre),
+          h("p", {}, `Le cours dit : « ${q.attendu} »`),
+          absents.length ? h("p", {}, `Mots du cours absents de ta réponse : ${absents.join(", ")}.`) : null,
+          q.source ? h("p", { class: "source" }, q.source) : null),
+        h("div", { class: "rangee" }, ...(verdict === "doute"
+          ? [bouton("J'avais juste", () => { points += 1; avancer(); }), bouton("À revoir", avancer, "bouton discret")]
+          : [bouton(suivant, avancer),
+            // L'agent peut se tromper : l'étudiant garde le dernier mot
+            verdict === "juste" ? null : bouton("Pas d'accord, j'avais juste", () => { points += 1 - gain; avancer(); }, "lien")])));
+      suite.querySelector("button").focus();
+    };
+
+    $("panneau").replaceChildren(h("div", { class: "quiz" },
+      h("p", { class: "score" }, h("span", {}, `Question ${i + 1} sur ${questions.length}`), h("span", {}, NIVEAUX[niveau].nom)),
+      h("h2", {}, h("label", { for: "redaction" }, q.question)),
+      niveau === 1 ? h("p", { class: "aide" }, `Mots utiles : ${motsAttendus(q.attendu).join(", ")}`) : null,
+      texte, etat, corriger, suite));
+    texte.focus();
+  };
+  const finir = () => {
+    $("panneau").replaceChildren(h("div", { class: "quiz" },
+      h("p", { class: "resultat" }, `${String(points).replace(".", ",")}/${questions.length}`),
+      h("p", {}, niveau === 3 ? "Au niveau difficile, une réponse incomplète ne rapporte rien." : "Une réponse incomplète compte pour un demi-point."),
+      h("div", { class: "rangee" }, bouton("Retour au quiz", () => afficherOnglet("quiz")))));
     $("panneau").querySelector("button").focus();
   };
   poser(0);
@@ -502,12 +615,10 @@ function examen(questions) {
 
 /* ---------- Code à compléter ---------- */
 
-// Tolère espaces et guillemets différents, mais garde les majuscules (Java y est sensible)
-const normaliser = (t) => t.trim().replace(/\s+/g, " ").replace(/[“”«»]/g, '"').replace(/[‘’]/g, "'");
-
 function vueCode() {
   if (!partie.exercices.length) return vide("Aucun code trouvé dans ce cours. Ajoute un PDF qui contient des exemples de code.");
-  $("panneau").append(...partie.exercices.map(exercice));
+  const duNiveau = partie.exercices.filter((e) => e.niveau === niveau);
+  $("panneau").append(choixNiveau(() => afficherOnglet("code")), ...(duNiveau.length ? duNiveau : partie.exercices).map(exercice));
 }
 
 function exercice(ex) {
@@ -533,15 +644,20 @@ function exercice(ex) {
   });
 
   const retour = h("p", { class: "retour", role: "status" });
-  const estJuste = (t) => normaliser(t.champ.value) === normaliser(t.solution);
+  const erreurs = h("ul", { class: "erreurs" });
+  const correction = (t) => corrigerTrou(t.champ.value, t.solution, ex.langage);
+  const estJuste = (t) => correction(t).juste;
   const verifier = () => {
-    const justes = trous.filter((t) => {
-      const ok = estJuste(t);
+    const messages = [];
+    const justes = trous.filter((t, i) => {
+      const { juste: ok, message } = correction(t);
+      if (message) messages.push(h("li", {}, `Trou ${i + 1} : ${message}`));
       t.champ.classList.toggle("bon", ok);
       t.champ.classList.toggle("faux", !ok);
       return ok;
     }).length;
     retour.textContent = justes === trous.length ? "Code complet, bravo !" : `${justes} sur ${trous.length} corrects. Corrige les cases orange.`;
+    erreurs.replaceChildren(...messages);
   };
   const indice = () => {
     const t = trous.find((x) => !estJuste(x));
@@ -556,17 +672,19 @@ function exercice(ex) {
   const montrer = () => {
     trous.forEach((t) => { t.champ.value = t.solution; t.champ.classList.remove("bon", "faux"); });
     retour.textContent = "Solution affichée.";
+    erreurs.replaceChildren();
   };
 
   return h("article", { class: "exercice" },
     h("h2", {}, ex.titre),
     h("p", { class: "consigne" }, [ex.langage, ex.consigne].filter(Boolean).join(". ")),
+    ex.niveau === 1 ? h("p", { class: "aide" }, `Mots à placer : ${melanger(trous.map((t) => t.solution)).join(", ")}`) : null,
     pre,
     h("div", { class: "rangee" },
       h("button", { type: "button", class: "bouton", onclick: verifier }, "Vérifier"),
-      h("button", { type: "button", class: "bouton discret", onclick: indice }, "Une lettre de plus"),
+      ex.niveau < 3 ? h("button", { type: "button", class: "bouton discret", onclick: indice }, "Une lettre de plus") : null,
       h("button", { type: "button", class: "bouton discret", onclick: montrer }, "Voir la solution"),
-      retour));
+      retour), erreurs);
 }
 
 /* ---------- Reprise ---------- */
@@ -626,5 +744,8 @@ noms.forEach((n, i) => {
 addEventListener("keydown", (e) => { if (toucheQuiz && /^[1-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) toucheQuiz(Number(e.key)); });
 
 dire("Console prête. Insère un ou plusieurs cours en PDF.");
+$("avec-agent").checked = memoire.lire("avec-agent") === "oui";
+$("avec-agent").addEventListener("change", (e) => memoire.ecrire("avec-agent", e.target.checked ? "oui" : "non"));
 afficherEtagere();
+afficherNiveau();
 afficherReprises();

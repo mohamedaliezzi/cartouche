@@ -8,6 +8,13 @@ const DEUX_POINTS = /^([^:.,;]{2,45}?)\s*:\s+(.{20,})$/;
 const PRONOM = /^(il|elle|ils|elles|on|ce|c|cela|ceci|cette|ces|ça|qui|que|nous|vous|it|this|that|there|they|we|you|exemple|example|remarque|note|attention|important|figure|si|if|quand)(?![\p{L}])/iu;
 const IMPORTANT = /important|attention|obligatoire|toujours|jamais|doit|doivent|remarque|différence|contrairement|essentiel|principal|avantage|inconvénient|must|always|never|note that|difference/i;
 
+// Niveaux de difficulté, du plus simple au plus exigeant
+const NIVEAUX = {
+  1: { nom: "Facile", texte: "3 choix par question, mots proposés pour le code.", choix: 3 },
+  2: { nom: "Moyen", texte: "4 choix par question, une lettre d'aide pour le code.", choix: 4 },
+  3: { nom: "Difficile", texte: "5 choix proches, plus de trous et aucun indice.", choix: 5 },
+};
+
 const melanger = (t) => {
   t = [...t];
   for (let i = t.length - 1; i > 0; i--) {
@@ -26,7 +33,7 @@ function genererRevision(cours) {
         const langage = langageDe(code);
         return { langage, code, notes: expliquerCode(code, langage) };
       });
-      notions.push(...r.notions);
+      notions.push(...r.notions.map((n) => ({ ...n, chapitre: s.titre })));
       phrases.push(...r.phrases);
       blocs.push(...codes.map((b) => ({ ...b, titre: s.titre })));
       if (r.definitions.length || r.points.length || r.retenir.length || codes.length) {
@@ -182,54 +189,89 @@ const TECHNIQUE = /(?<![\w.])(?:[A-Z][a-z]+[A-Z]\w*|[a-z]+[A-Z]\w*|[A-Z]{3,}|[a-
 const couper = (t) => (t.length > 170 ? t.slice(0, 167).replace(/\s\S*$/, "") + "…" : t);
 const uniques = (t, cle) => [...new Map(t.map((x) => [cle(x).toLowerCase(), x])).values()];
 
-// Mélange la bonne réponse avec 3 autres choix, tous différents
-function question(texte, bonne, autres, explication) {
-  const faux = melanger([...new Set(autres)].filter((x) => x !== bonne)).slice(0, 3);
-  if (faux.length < 3) return null;
+// Compare deux textes par leurs mots importants, sans tenir compte des accents ni des terminaisons
+const VIDES = new Set("avec sans dans pour cette sont etre plus leur leurs elle elles nous vous mais donc comme tout tous toute toutes aussi entre chaque peut peuvent fait ainsi alors lorsque quand quelle quel quels quelles that this with from which their when what".split(" "));
+function racines(t) {
+  const mots = t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[\p{L}\d_]{3,}/gu) || [];
+  return new Set(mots.filter((m) => !VIDES.has(m) && (m.length > 3 || /\d/.test(m))).map((m) => m.slice(0, 6)));
+}
+// Part des mots importants de « a » présents dans « b », de 0 à 1
+function proximite(a, b) {
+  const x = [...racines(a)], y = racines(b);
+  return x.length ? x.filter((m) => y.has(m)).length / x.length : 0;
+}
+
+// Mélange la bonne réponse avec d'autres choix, tous différents. Un choix trop proche
+// de la bonne réponse est écarté : il pourrait être juste lui aussi.
+function question(niveau, texte, bonne, autres, explication) {
+  const faux = uniques(autres, (x) => x)
+    .filter((x) => x.toLowerCase() !== bonne.toLowerCase() && !(racines(x).size > 2 && proximite(x, bonne) > 0.6))
+    .slice(0, NIVEAUX[niveau].choix - 1);
+  if (faux.length < 2) return null;
   const choix = melanger([bonne, ...faux]);
-  return { question: texte, choix, reponse: choix.indexOf(bonne), explication };
+  return { niveau, question: texte, choix, reponse: choix.indexOf(bonne), explication };
 }
 
 function creerQuiz(notions, phrases, blocs) {
   const defs = uniques(notions, (d) => d.terme);
   const sens = (d) => couper(masquer(d.sens, d.terme));
+  // Notions du même chapitre : les confondre est plus facile, donc on les propose au niveau difficile
+  const voisines = (d) => {
+    const autres = melanger(defs.filter((x) => x !== d));
+    return [...autres.filter((x) => x.chapitre === d.chapitre), ...autres.filter((x) => x.chapitre !== d.chapitre)];
+  };
 
-  // 1. Du terme vers sa définition, ou l'inverse
-  const surNotions = defs.map((d, i) => {
-    const autres = defs.filter((x) => x !== d);
-    const q = i % 2
-      ? question(`Quelle notion correspond à cette description ?\n« ${sens(d)} »`, d.terme, autres.map((x) => x.terme), d.phrase)
-      : question(`« ${d.terme} » : quelle description est juste ?`, sens(d), autres.map(sens), d.phrase);
-    if (q) return q;
-    // Trop peu de notions pour 4 choix : vrai ou faux
-    const vrai = !autres.length || Math.random() < 0.5;
-    return {
-      question: `Vrai ou faux ?\n${d.terme} : ${couper(vrai ? d.sens : autres[0].sens)}`,
+  const surNotions = defs.flatMap((d) => {
+    const proches = voisines(d);
+    const loin = [...proches].reverse();
+    const versSens = (n, autres) => question(n, `« ${d.terme} » : quelle description est juste ?`, sens(d), autres.map(sens), d.phrase);
+    const versTerme = (n, autres) => question(n, `Quelle notion correspond à cette description ?\n« ${sens(d)} »`, d.terme, autres.map((x) => x.terme), d.phrase);
+    const trouvees = [versSens(1, loin), versTerme(2, loin), versSens(3, proches), versTerme(3, proches)].filter(Boolean);
+    if (trouvees.length) return trouvees;
+    // Trop peu de notions pour plusieurs choix : vrai ou faux
+    const autre = proches.find((x) => proximite(x.sens, d.sens) < 0.4);
+    const vrai = !autre || Math.random() < 0.5;
+    return [1, 2, 3].map((niveau) => ({
+      niveau, question: `Vrai ou faux ?\n${d.terme} : ${couper(vrai ? d.sens : autre.sens)}`,
       choix: ["Vrai", "Faux"], reponse: vrai ? 0 : 1, explication: d.phrase,
-    };
+    }));
   });
 
-  // 2. Phrase du cours dont un mot technique est caché
+  // Phrase du cours dont un mot technique est caché
   const mots = [...new Set(phrases.flatMap((p) => p.match(TECHNIQUE) || []))];
-  const surPhrases = phrases.map((p) => {
+  const surPhrases = phrases.flatMap((p) => {
     const mot = p.match(TECHNIQUE)?.[0];
-    return mot && question(`Complète la phrase :\n« ${couper(p.split(mot).join("_____"))} »`, mot, mots.filter((m) => !p.includes(m)), p);
+    if (!mot) return [];
+    const autres = melanger(mots.filter((m) => !p.includes(m)));
+    return [2, 3].map((n) => question(n, `Complète la phrase :\n« ${couper(p.split(mot).join("_____"))} »`, mot, autres, p));
   });
 
-  // 3. Rôle d'un mot de code
-  const surCode = uniques(blocs.flatMap((b) => b.notes.map((n) => ({ ...n, langage: b.langage }))), (n) => n.mot).map((n) =>
-    question(`Dans un code ${n.langage}, à quoi sert « ${n.mot} » ?`, majuscule(n.sens),
-      Object.values(GLOSSAIRE[n.langage]).map(majuscule), `${n.mot} : ${n.sens}.`));
+  // Rôle d'un mot de code, et l'inverse au niveau difficile
+  const surCode = uniques(blocs.flatMap((b) => b.notes.map((n) => ({ ...n, langage: b.langage }))), (n) => n.langage + n.mot).flatMap((n) => {
+    const glossaire = melanger(Object.entries(GLOSSAIRE[n.langage] || {}));
+    const explication = `${n.mot} : ${n.sens}.`;
+    const role = (niveau) => question(niveau, `Dans un code ${n.langage}, à quoi sert « ${n.mot} » ?`, majuscule(n.sens), glossaire.map(([, s]) => majuscule(s)), explication);
+    return [role(1), role(2), question(3, `En ${n.langage}, quel mot a ce rôle ?\n« ${majuscule(n.sens)} »`, n.mot, glossaire.map(([m]) => m), explication)];
+  });
 
-  // Au plus 60 questions gardées, 20 tirées au hasard à chaque partie
-  return melanger([...surNotions, ...surPhrases, ...surCode].filter(Boolean)).slice(0, 60);
+  // Au plus 40 questions gardées par niveau, 20 tirées au hasard à chaque partie
+  const toutes = melanger([...surNotions, ...surPhrases, ...surCode].filter(Boolean));
+  return Object.keys(NIVEAUX).flatMap((n) => toutes.filter((q) => q.niveau === Number(n)).slice(0, 40));
 }
 
 const masquer = (t, terme) => t.split(terme).join("…");
 
 /* ---------- Code à compléter ---------- */
 
-const MOTS_CLES = /^(abstract|class|extends|implements|interface|public|private|protected|static|final|void|new|return|super|this|override|try|catch|throws?|switch|case|for|while|if|else|import|package|function|const|let|var|val|fun|def|lambda|SELECT|FROM|WHERE|INSERT|INTO|VALUES|CREATE|TABLE|JOIN|UPDATE|SET|DELETE|PRIMARY|KEY)$/;
+const MOTS_CLES = /^(abstract|class|extends|implements|void|new|return|super|this|try|catch|throws?|switch|case|for|else|import|package|function|fun|def|lambda|SELECT|FROM|WHERE|INSERT|INTO|VALUES|CREATE|TABLE|JOIN|UPDATE|SET|DELETE|PRIMARY|KEY)$/;
+// Plusieurs réponses se valent souvent (public ou private, if ou while) : jamais de trou sur ces mots
+const AMBIGUS = /^(public|private|protected|internal|final|static|const|let|var|val|if|while|override|int|long|float|double)$/;
+// Valeurs correctes l'une comme l'autre dans un layout
+const EQUIVALENTS = [["match_parent", "wrap_content", "fill_parent"], ["horizontal", "vertical"]];
+
+const echapper = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const contientMot = (texte, mot) => new RegExp(`(?<!\\w)${echapper(mot)}(?!\\w)`).test(texte);
+const motConnu = (mot, langage) => MOTS_CLES.test(mot) || [mot, "android:" + mot].some((m) => Object.hasOwn(GLOSSAIRE[langage] || {}, m));
 
 function langageDe(code) {
   const tests = [
@@ -242,30 +284,62 @@ function langageDe(code) {
 }
 
 function creerExercices(blocs) {
+  // Du moins au plus de trous
+  const TROUS = { 1: { part: 4, max: 4 }, 2: { part: 2.5, max: 6 }, 3: { part: 1.5, max: 10 } };
   return blocs
     .filter((b) => b.code.split("\n").length >= 3)
-    .map((b) => {
-      const { langage } = b;
-      const lignes = b.code.split("\n");
-      const candidats = lignes.map((l, i) => ({ i, mot: motATrouer(l, langage) })).filter((c) => c.mot);
-      const nb = Math.min(6, Math.max(2, Math.round(lignes.length / 2.5)), candidats.length);
-      // Trous répartis du début à la fin du code
-      const choisis = Array.from({ length: nb }, (_, k) => candidats[Math.floor((k * candidats.length) / nb)]);
-      for (const { i, mot } of choisis) {
-        lignes[i] = lignes[i].slice(0, mot.debut) + "⟦" + mot.texte + "⟧" + lignes[i].slice(mot.debut + mot.texte.length);
-      }
-      return { titre: b.titre, langage, consigne: "Retrouve les mots manquants de ce code vu dans le cours.", code: lignes.join("\n"), nb };
-    })
-    .filter((e) => e.nb >= 2)
     .slice(0, 15)
-    .map(({ nb, ...e }) => e);
+    .flatMap((b) => Object.keys(NIVEAUX).map((n) => trouer(b, Number(n), TROUS[n])))
+    .filter(Boolean);
 }
 
-// Choisit le mot le plus utile à deviner sur une ligne
-function motATrouer(ligne, langage) {
+function trouer({ code, langage, titre }, niveau, { part, max }) {
+  const lignes = code.split("\n");
+  const candidats = lignes.map((l, i) => ({ i, mot: motATrouer(l, langage, lignes.filter((_, k) => k !== i).join("\n")) })).filter((c) => c.mot);
+  const nb = Math.min(max, Math.max(2, Math.round(lignes.length / part)), candidats.length);
+  // Trous répartis du début à la fin du code
+  let trous = Array.from({ length: nb }, (_, k) => candidats[Math.floor((k * candidats.length) / nb)]);
+  const ecrire = (marque) => lignes.map((l, i) => {
+    const mot = trous.find((t) => t.i === i)?.mot;
+    return mot ? l.slice(0, mot.debut) + marque(mot.texte) + l.slice(mot.debut + mot.texte.length) : l;
+  }).join("\n");
+  // Un nom propre au programme doit rester visible ailleurs, sinon il est impossible à deviner
+  for (const t of [...trous]) {
+    if (!motConnu(t.mot.texte, langage) && !contientMot(ecrire(() => " "), t.mot.texte)) trous = trous.filter((x) => x !== t);
+  }
+  if (trous.length < 2) return null;
+  return { niveau, titre, langage, consigne: "Retrouve les mots manquants de ce code vu dans le cours.", code: ecrire((m) => `⟦${m}⟧`) };
+}
+
+// Tolère espaces et guillemets différents, mais garde les majuscules (Java y est sensible)
+const normaliser = (t) => t.trim().replace(/\s+/g, " ").replace(/[“”«»]/g, '"').replace(/[‘’]/g, "'");
+
+// Corrige un trou sans jamais deviner : la solution est le code du cours.
+// Renvoie { juste, message } ; le message explique l'erreur sans donner la réponse.
+function corrigerTrou(saisie, solution, langage) {
+  const a = normaliser(saisie), b = normaliser(solution);
+  if (a === b) return { juste: true, message: "" };
+  if (!a) return { juste: false, message: "" };
+  if (a.toLowerCase() === b.toLowerCase()) {
+    return /^(SQL|HTML)$/.test(langage) ? { juste: true, message: "" }
+      : { juste: false, message: `le mot est bon, mais pas les majuscules. ${langage || "Ce langage"} les distingue.` };
+  }
+  if (EQUIVALENTS.some((g) => g.includes(a) && g.includes(b))) {
+    return { juste: true, message: `« ${a} » est une valeur valide. Le cours écrit « ${b} », ce qui change l'affichage.` };
+  }
+  const connu = Object.entries(GLOSSAIRE[langage] || {}).find(([m]) => m === a || m === "android:" + a);
+  if (connu) return { juste: false, message: `« ${a} » ${/^(XML|HTML)$/.test(langage) ? "a un autre rôle" : "ne convient pas ici"} : ${connu[1]}.` };
+  return { juste: false, message: `« ${a} » n'est pas le mot attendu.` };
+}
+
+// Choisit le mot le plus utile à deviner sur une ligne. « reste » : les autres lignes du code.
+function motATrouer(ligne, langage, reste) {
   if (/^\s*(\/\/|\/\*|\*|#(?!include)|<!--|<\?)/.test(ligne)) return null;
   const mots = [];
-  const ajouter = (texte, debut, note) => mots.push({ texte, debut, note: note + Math.random() * 2 });
+  const ajouter = (texte, debut, note) => {
+    if (AMBIGUS.test(texte) || !(motConnu(texte, langage) || contientMot(reste, texte))) return;
+    mots.push({ texte, debut, note: note + Math.random() * 2 });
+  };
   if (langage === "XML" || langage === "HTML") {
     for (const m of ligne.matchAll(/<\/?([\w.:-]+)/g)) ajouter(m[1], m.index + m[0].length - m[1].length, 2);
     for (const m of ligne.matchAll(/([\w:.-]+)\s*=\s*"([^"]*)"/g)) {
@@ -280,7 +354,7 @@ function motATrouer(ligne, langage) {
     const net = ligne.replace(/"[^"]*"|\/\/.*$/g, (x) => " ".repeat(x.length));
     for (const m of net.matchAll(/[A-Za-z_]\w+/g)) {
       const appel = net[m.index + m[0].length] === "(";
-      ajouter(m[0], m.index, MOTS_CLES.test(m[0]) ? 3 : appel ? 3 : /^[A-Z]/.test(m[0]) ? 2 : 0);
+      ajouter(m[0], m.index, MOTS_CLES.test(m[0]) || appel ? 3 : /^[A-Z]/.test(m[0]) ? 2 : 0);
     }
   }
   return mots.sort((a, b) => b.note - a.note)[0] || null;

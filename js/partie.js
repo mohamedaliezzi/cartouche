@@ -8,16 +8,20 @@ function verifierPartie(d) {
   const textes = (v) => tab(v).map(t).filter(Boolean);
   const points = (v) => objets(v).map((p) => ({ titre: t(p.titre), texte: t(p.texte), sous: textes(p.sous) })).filter((p) => p.texte);
 
+  const niveau = (v) => (v in NIVEAUX ? Number(v) : 2);
+
   const partie = {
     titre: t(d?.titre) || "Révision",
-    synthese: t(d?.synthese),
     chapitres: objets(d?.chapitres).map((c) => ({
       titre: t(c.titre) || "Chapitre",
       source: t(c.source),
       definitions: points(c.definitions),
       points: points(c.points),
       retenir: textes(c.retenir),
-      agent: c.agent && typeof c.agent === "object" ? { intro: t(c.agent.intro), points: textes(c.agent.points) } : null,
+      // Chaque point de l'agent est gardé avec la phrase du cours qui le prouve
+      agent: c.agent && typeof c.agent === "object" ? {
+        points: tab(c.agent.points).map((p) => ({ texte: t(p?.texte ?? p), preuve: t(p?.preuve) })).filter((p) => p.texte),
+      } : null,
       codes: objets(c.codes).filter((x) => t(x.code)).map((x) => ({
         langage: t(x.langage) || "Code",
         code: x.code.trimEnd(),
@@ -25,10 +29,11 @@ function verifierPartie(d) {
       })),
     })).filter((c) => c.definitions.length || c.points.length || c.retenir.length || c.codes.length),
     quiz: objets(d?.quiz).map((q) => ({
+      niveau: niveau(q.niveau), ia: q.ia === true, chapitre: t(q.chapitre),
       question: t(q.question), choix: textes(q.choix), reponse: q.reponse, explication: t(q.explication),
     })).filter((q) => q.question && q.choix.length >= 2 && Number.isInteger(q.reponse) && q.reponse in q.choix),
     exercices: objets(d?.exercices).map((e) => ({
-      titre: t(e.titre) || "Exercice", langage: t(e.langage), consigne: t(e.consigne),
+      niveau: niveau(e.niveau), titre: t(e.titre) || "Exercice", langage: t(e.langage), consigne: t(e.consigne),
       code: typeof e.code === "string" ? e.code : "",
     })).filter((e) => /⟦[^⟦⟧\n]+⟧/.test(e.code)),
   };

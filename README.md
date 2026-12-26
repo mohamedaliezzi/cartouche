@@ -23,8 +23,16 @@ Limites : 5 PDF, 20 Mo par fichier, 200 pages au total. Un PDF scanné ne contie
 | --- | --- |
 | Résumé | Mots à connaître, définitions, points clés, points à retenir, exemples de code expliqués. Imprimable. |
 | Cartes | Une notion au recto, son explication au verso. Les cartes à revoir reviennent dans le paquet. |
-| Quiz | Entraînement avec correction immédiate, ou examen chronométré noté sur 20. |
-| Code à compléter | Des trous dans le code du cours, avec indices et solution. |
+| Quiz | Entraînement avec correction immédiate, examen chronométré noté sur 20, ou réponse rédigée corrigée par l'agent IA. |
+| Code à compléter | Des trous dans le code du cours, avec une explication des erreurs et la solution. |
+
+Trois niveaux, à choisir sur l'accueil ou dans les onglets Quiz et Code :
+
+| Niveau | Quiz | Code | Réponse rédigée |
+| --- | --- | --- | --- |
+| Facile | 3 choix | Peu de trous, mots proposés | Mots utiles affichés |
+| Moyen | 4 choix | Une lettre d'aide à la demande | Sans aide |
+| Difficile | 5 choix proches | Plus de trous, sans indice | Une réponse incomplète ne rapporte rien |
 
 Les questions ratées au quiz reviennent sur l'accueil le lendemain, puis 3 jours et 7 jours après chaque réussite. Elles sont gardées dans ton navigateur.
 
@@ -32,17 +40,28 @@ Sans l'agent IA, l'app reprend les phrases du cours et ne les réécrit pas. Un 
 
 ## L'agent IA
 
-Dans l'onglet Résumé, « Résumer avec l'agent IA » lance un petit agent. Pour chaque chapitre, il :
+Coche « Préparer avec l'agent IA » avant Start, ou lance-le depuis l'onglet Résumé. Il résume chaque chapitre, écrit des questions pour les trois niveaux et corrige les réponses rédigées. On peut l'arrêter et le relancer : il continue où il en était.
 
-1. lit le contenu tiré du PDF ;
-2. rédige un résumé avec ses mots ;
-3. vérifie son texte : une phrase qui contient un mot technique ou un nombre absent du cours est retirée, et il recommence une fois.
+### Comment la précision est contrôlée
 
-Il termine par une vue d'ensemble. On peut l'arrêter et le relancer : il continue au chapitre suivant.
+Un modèle IA peut se tromper. L'app ne le croit donc jamais sur parole :
+
+- **Résumé :** une phrase est retirée si elle contient un mot technique ou un nombre absent du cours, si aucune phrase du cours ne contient l'essentiel de ses mots, ou si elle ne nomme pas la bonne notion. Sous chaque point, « Dans le cours » montre la phrase qui le prouve.
+- **Questions :** l'agent reformule une définition du cours, rien de plus. La bonne réponse et les mauvais choix viennent du cours. La question est jetée si le sens a changé ou si l'agent ne retrouve pas la bonne notion deux fois de suite.
+- **Réponse rédigée :** la réponse attendue vient du cours. L'agent la compare à la tienne, puis devine de quelle notion tu parles. Si ces deux avis ne vont pas dans le même sens, il dit qu'il ne peut pas confirmer et te laisse comparer.
+- **Quiz et code :** la correction ne passe pas par l'IA. La solution est celle du cours. Un mot n'est caché que s'il est possible de le deviner, et les mots interchangeables (`public` ou `private`) ne le sont jamais.
+
+Mesuré avec le vrai modèle sur 24 réponses d'étudiant jamais utilisées pour le réglage : aucun verdict faux, les 8 bonnes réponses reconnues, et 14 des 16 autres laissées à l'étudiant faute de certitude. C'est un petit test, pas une garantie.
+
+Ces contrôles réduisent les erreurs sans les supprimer : en cas de doute, ton cours a raison.
+
+### À savoir
 
 - **Sans clé ni compte :** le modèle ([Qwen3 1.7B](https://huggingface.co/Qwen/Qwen3-1.7B)) tourne dans le navigateur grâce à [WebLLM](https://github.com/mlc-ai/web-llm). Le cours reste sur ton ordinateur.
 - **Premier lancement :** environ 1 Go à télécharger, gardé ensuite par le navigateur. Prends une bonne connexion.
 - **Matériel :** Chrome ou Edge à jour, sur un ordinateur avec environ 2 Go de mémoire graphique disponible. Le reste de l'app marche sans l'agent.
+- **Durée :** sur une NVIDIA RTX 2050, environ 15 secondes par chapitre court. Sur une puce Intel intégrée, c'est beaucoup plus long et le modèle peut s'arrêter : relance, il reprend au chapitre interrompu.
+- **Aller plus vite :** si ton PC a deux cartes graphiques, ouvre Paramètres Windows > Système > Affichage > Graphiques, ajoute ton navigateur, choisis « Hautes performances », puis redémarre-le.
 - **Limite :** c'est un petit modèle, il peut se tromper. Compare avec ton cours.
 
 ## Mettre en ligne avec GitHub Pages
@@ -57,8 +76,8 @@ Il termine par une vue d'ensemble. On peut l'arrêter et le relancer : il contin
 | --- | --- |
 | `index.html`, `style.css` | La page et le design |
 | `js/pdf.js` | Lit le texte des PDF |
-| `js/moteur-local.js` | Crée résumés, quiz et exercices |
+| `js/moteur-local.js` | Crée résumés, quiz et exercices, corrige le code |
 | `js/glossaire.js` | Explications des mots de code, à compléter librement |
-| `js/agent.js` | Agent IA : lit, résume, vérifie |
+| `js/agent.js` | Agent IA : résume, reformule les définitions, corrige les réponses rédigées |
 | `js/partie.js` | Contrôle la révision sauvegardée dans le navigateur |
 | `js/app.js` | Interface |
